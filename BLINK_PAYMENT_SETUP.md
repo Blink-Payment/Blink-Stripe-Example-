@@ -122,7 +122,8 @@ app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`)
 - Tokens are short-lived — fetch a fresh one per request, do not cache them
 - `payment_type: 'credit-card'` is what tells Blink to return a Stripe-backed `ccElement`
 - The full `response.data` is forwarded; the frontend extracts `element.ccElement` from it
-
+- card_layout can be omitted from the intent payload as this is specific to Blink's card input fields
+- address_postcode_required (/tokens) must always be true as Stripes SDKs validates the address fields when the payment form is submitted
 ---
 
 ## 4. Frontend shell — `index.html`

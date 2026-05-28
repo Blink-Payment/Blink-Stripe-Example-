@@ -63,8 +63,7 @@ app.post('/payment-intent', rateLimit(15 * 60 * 1000, 10), async (req, res) => {
         amount: 10, // fixed to 10, replace with your logic in live scenario
         currency: process.env.CURRENCY || 'GBP',
         return_url: process.env.RETURN_URL,
-        notification_url: process.env.NOTIFICATION_URL,
-        card_layout: 'multi-line'
+        notification_url: process.env.NOTIFICATION_URL
       },
       {
         headers: { Authorization: `Bearer ${access_token}` },
