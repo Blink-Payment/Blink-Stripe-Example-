@@ -26,7 +26,7 @@ async function execScriptsIn(el) {
 
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.error?.message || `Request failed: ${res.status}`);
+      throw new Error(err.error || `Request failed: ${res.status}`);
     }
 
     const data = await res.json();

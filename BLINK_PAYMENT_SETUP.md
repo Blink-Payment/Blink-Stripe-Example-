@@ -60,70 +60,16 @@ PORT=3000
 
 ## 3. Backend — `server.js`
 
-The backend has two jobs: obtain a short-lived Blink access token, then use it to create a payment intent. The full intent response (including `ccElement`) is forwarded directly to the frontend.
+See [`server.js`](./server.js) for the full implementation.
 
-```js
-require('dotenv').config();
-const express = require('express');
-const axios = require('axios');
-
-const app = express();
-app.use(express.json());
-app.use(express.static('.'));
-
-const BLINK_BASE_URL = 'https://secure.blinkpayment.co.uk';
-
-async function getBlinkAccessToken() {
-  const response = await axios.post(`${BLINK_BASE_URL}/api/pay/v1/tokens`, {
-    api_key: process.env.BLINK_API_KEY,
-    secret_key: process.env.BLINK_SECRET_KEY,
-    payment_api_status: true,
-    send_blink_receipt: false,
-    address_postcode_required: true,
-    enable_moto_payments: true
-  });
-  return response.data;
-}
-
-app.post('/payment-intent', async (req, res) => {
-  try {
-    const { access_token } = await getBlinkAccessToken();
-
-    const response = await axios.post(
-      `${BLINK_BASE_URL}/api/pay/v1/intents`,
-      {
-        transaction_type: 'SALE',
-        payment_type: 'credit-card',
-        amount: 10.00, // fixed to 10, replace with your logic in live scenario
-        currency: process.env.CURRENCY || 'GBP',
-        return_url: process.env.RETURN_URL,
-        notification_url: process.env.NOTIFICATION_URL,
-      },
-      {
-        headers: { Authorization: `Bearer ${access_token}` },
-      }
-    );
-
-    res.json(response.data);
-  } catch (err) {
-    const status = err.response?.status ?? 500;
-    const message = err.response?.data ?? err.message;
-    res.status(status).json({ error: message });
-  }
-});
-
-app.get('/', (req, res) => res.sendFile('index.html', { root: '.' }));
-
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
-```
+The backend has two jobs: obtain a short-lived Blink access token, then use it to create a payment intent. Only the fields the frontend needs (`element`, `amount`, `currency`) are returned — the full Blink response is never forwarded wholesale.
 
 **Key points:**
 - Tokens are short-lived — fetch a fresh one per request, do not cache them
 - `payment_type: 'credit-card'` is what tells Blink to return a Stripe-backed `ccElement`
-- The full `response.data` is forwarded; the frontend extracts `element.ccElement` from it
-- card_layout can be omitted from the intent payload as this is specific to Blink's card input fields
-- address_postcode_required (/tokens) must always be true as Stripes SDKs validates the address fields when the payment form is submitted
+- `address_postcode_required: true` must be set on the `/tokens` call — Stripe's SDK validates address fields on submit
+- The `/payment-intent` route is rate-limited and returns user-friendly error messages; raw Blink error bodies are logged server-side only and never sent to the browser
+- Static files are served with `dotfiles: 'deny'` — a request to `/.env` returns 403
 ---
 
 ## 4. Frontend shell — `index.html`
@@ -154,69 +100,9 @@ A minimal page with a container for the payment form. Blink's stylesheet must be
 
 ## 5. Frontend logic — `index.js`
 
-This is where the `ccElement` is fetched and injected.
+See [`index.js`](./index.js) for the full implementation.
 
-```js
-// Scripts injected via innerHTML are inert — recreate each one so the browser executes them.
-// Sequential loading ensures jQuery is ready before payment.min.js and stripe-api.js run,
-// and stripe-api.js is ready before Stripe.js fires onload="initStripe(...)".
-async function execScriptsIn(el) {
-  for (const old of Array.from(el.querySelectorAll('script'))) {
-    await new Promise(resolve => {
-      const s = document.createElement('script');
-      Array.from(old.attributes).forEach(a => s.setAttribute(a.name, a.value));
-      s.textContent = old.textContent;
-      if (s.src) {
-        s.addEventListener('load', resolve);
-        s.addEventListener('error', resolve);
-      }
-      old.replaceWith(s);
-      if (!s.src) resolve();
-    });
-  }
-}
-
-(async () => {
-  const container = document.getElementById('payment-container');
-  const status = document.getElementById('status');
-
-  try {
-    const res = await fetch('/payment-intent', { method: 'POST' });
-
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error?.message || `Request failed: ${res.status}`);
-    }
-
-    const data = await res.json();
-    const ccElement = data?.element?.ccElement;
-    if (!ccElement) throw new Error('No ccElement returned from Blink API');
-
-    // ccElement already contains the card field divs and the Stripe scripts
-    // (stripe-api.js + Stripe.js with onload="initStripe(...)").
-    // We just need to inject it and re-run its scripts.
-    const form = document.createElement('form');
-    form.id = 'payment';
-    form.innerHTML = ccElement;
-    
-    form.insertAdjacentHTML('beforeend', '<button type="submit">Pay</button>');
-
-    container.innerHTML = '';
-    container.appendChild(form);
-
-    // Re-execute the scripts from ccElement so Stripe.js mounts its iframes
-    // into the #card-number-element, #card-expiry-element, #card-cvc-element divs.
-    await execScriptsIn(form);
-
-    status.textContent = `Amount: £${data.amount.toFixed(2)} ${data.currency}`;
-  } catch (err) {
-    container.innerHTML = '';
-    status.className = 'error';
-    status.textContent = `Error: ${err.message}`;
-    console.error(err);
-  }
-})();
-```
+This is where the `ccElement` is fetched, injected into the page, and its embedded scripts are re-executed so Stripe mounts the card iframes.
 
 ---
 

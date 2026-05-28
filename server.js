@@ -78,10 +78,15 @@ app.post('/payment-intent', rateLimit(15 * 60 * 1000, 10), async (req, res) => {
 
   } catch (err) {
     const status = err.response?.status ?? 500;
-    // Return a generic message — never echo raw Blink error bodies to the client
-    // as they may contain API context (endpoint paths, internal codes, etc.).
+    // Never echo raw Blink error bodies to the client — log server-side only.
     console.error('Blink API error:', err.response?.data ?? err.message);
-    res.status(status).json({ error: 'Failed to create payment intent.' });
+    const userMessages = {
+      401: 'Payment authentication failed. Please contact support.',
+      422: 'Invalid payment details. Please check your configuration.',
+      429: 'Too many requests. Please try again later.',
+    };
+    const userMessage = userMessages[status] ?? 'Something went wrong. Please try again.';
+    res.status(status).json({ error: userMessage });
   }
 });
 
