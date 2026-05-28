@@ -316,14 +316,35 @@ s.addEventListener('load', resolve); // CORRECT — adds alongside the existing 
 
 ### 6. Guard against missing address fields
 
-`stripe-api.js`'s `postPayment()` function unconditionally calls `document.querySelector('input[name=customer_address]').value`. Depending on your Blink account configuration, `ccElement` may not include address fields. If they are absent, `querySelector` returns null and `.value` throws. Add hidden fallback inputs:
+The standard `ccElement` payload includes Street Address and Postcode as visible inputs:
+
+```html
+<label class="blink-form__label field-label" for="customer_address">Street Address</label>
+<div class="mb-4 blink-form__group fieldgroup-container">
+  <div class="blink-form__group-child fieldgroup-child--width-8">
+    <input type="text" class="blink-form__input--customer-address" name="customer_address" value="">
+  </div>
+  <div class="blink-form__group-child fieldgroup-child--width-4">
+    <input type="text" class="blink-form__input--customer-postcode" name="customer_postcode" value="" placeholder="Postcode">
+  </div>
+</div>
+```
+
+However, `stripe-api.js`'s `postPayment()` unconditionally calls `document.querySelector('input[name=customer_address]').value`. If your Blink account configuration returns a `ccElement` that omits these fields, `querySelector` returns null and `.value` throws. Inject the full visible field group as a fallback — not as hidden inputs, so the user can fill them in:
 
 ```js
 if (!form.querySelector('input[name=customer_address]')) {
-  form.insertAdjacentHTML('beforeend', '<input type="hidden" name="customer_address" value="">');
-}
-if (!form.querySelector('input[name=customer_postcode]')) {
-  form.insertAdjacentHTML('beforeend', '<input type="hidden" name="customer_postcode" value="">');
+  form.insertAdjacentHTML('beforeend', `
+    <label class="blink-form__label field-label" for="customer_address">Street Address</label>
+    <div class="mb-4 blink-form__group fieldgroup-container">
+      <div class="blink-form__group-child fieldgroup-child--width-8">
+        <input type="text" class="blink-form__input--customer-address" name="customer_address" value="">
+      </div>
+      <div class="blink-form__group-child fieldgroup-child--width-4">
+        <input type="text" class="blink-form__input--customer-postcode" name="customer_postcode" value="" placeholder="Postcode">
+      </div>
+    </div>
+  `);
 }
 ```
 
