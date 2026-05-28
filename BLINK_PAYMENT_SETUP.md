@@ -77,6 +77,10 @@ async function getBlinkAccessToken() {
   const response = await axios.post(`${BLINK_BASE_URL}/api/pay/v1/tokens`, {
     api_key: process.env.BLINK_API_KEY,
     secret_key: process.env.BLINK_SECRET_KEY,
+    payment_api_status: true,
+    send_blink_receipt: false,
+    address_postcode_required: true,
+    enable_moto_payments: true
   });
   return response.data;
 }
@@ -133,28 +137,6 @@ A minimal page with a container for the payment form. Blink's stylesheet must be
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Payment</title>
   <link rel="stylesheet" href="https://secure.blinkpayment.co.uk/assets/css/api.css">
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: #f5f5f5;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-    }
-    #payment-wrapper {
-      background: #fff;
-      border-radius: 12px;
-      box-shadow: 0 4px 24px rgba(0,0,0,0.1);
-      padding: 32px;
-      width: 100%;
-      max-width: 480px;
-    }
-    #payment-container { min-height: 120px; }
-    #status { margin-top: 16px; font-size: 0.85rem; color: #888; }
-    #status.error { color: #e53e3e; }
-  </style>
 </head>
 <body>
   <div id="payment-wrapper">
@@ -314,40 +296,6 @@ s.addEventListener('load', resolve); // CORRECT — adds alongside the existing 
 
 `hostedfields.min.js` and `custom.js` are for Blink's own hosted-field integration path. The `ccElement` Stripe path does not use them. Loading them alongside a Stripe ccElement will cause conflicts.
 
-### 6. Guard against missing address fields
-
-The standard `ccElement` payload includes Street Address and Postcode as visible inputs:
-
-```html
-<label class="blink-form__label field-label" for="customer_address">Street Address</label>
-<div class="mb-4 blink-form__group fieldgroup-container">
-  <div class="blink-form__group-child fieldgroup-child--width-8">
-    <input type="text" class="blink-form__input--customer-address" name="customer_address" value="">
-  </div>
-  <div class="blink-form__group-child fieldgroup-child--width-4">
-    <input type="text" class="blink-form__input--customer-postcode" name="customer_postcode" value="" placeholder="Postcode">
-  </div>
-</div>
-```
-
-However, `stripe-api.js`'s `postPayment()` unconditionally calls `document.querySelector('input[name=customer_address]').value`. If your Blink account configuration returns a `ccElement` that omits these fields, `querySelector` returns null and `.value` throws. Inject the full visible field group as a fallback — not as hidden inputs, so the user can fill them in:
-
-```js
-if (!form.querySelector('input[name=customer_address]')) {
-  form.insertAdjacentHTML('beforeend', `
-    <label class="blink-form__label field-label" for="customer_address">Street Address</label>
-    <div class="mb-4 blink-form__group fieldgroup-container">
-      <div class="blink-form__group-child fieldgroup-child--width-8">
-        <input type="text" class="blink-form__input--customer-address" name="customer_address" value="">
-      </div>
-      <div class="blink-form__group-child fieldgroup-child--width-4">
-        <input type="text" class="blink-form__input--customer-postcode" name="customer_postcode" value="" placeholder="Postcode">
-      </div>
-    </div>
-  `);
-}
-```
-
 ---
 
 ## Payment flow (what happens on submit)
@@ -359,16 +307,3 @@ if (!form.querySelector('input[name=customer_address]')) {
 5. `stripe.confirmCardPayment()` confirms the payment intent client-side
 6. On success or failure, `postPayment()` builds a redirect URL to `api_base_url` (Blink's post-transaction endpoint) with the result parameters
 7. The browser navigates to your `return_url`
-
----
-
-## Troubleshooting
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| Card fields don't appear | Scripts not executing | Ensure `execScriptsIn` is called after form is appended to DOM |
-| `$ is not defined` | Scripts loading in parallel | `execScriptsIn` must `await` each script load in sequence |
-| `initStripe is not defined` | `stripe-api.js` not yet loaded when Stripe.js fires | Sequential loading — same fix as above |
-| Card iframes mount but invisible | `ccElement` CSS not loaded | Add `<link rel="stylesheet" href="https://secure.blinkpayment.co.uk/assets/css/api.css">` to `<head>` |
-| `Cannot read properties of null (reading 'value')` on submit | `customer_address` or `customer_postcode` missing from ccElement | Add hidden fallback inputs as shown in section 5 above |
-| 400 from `api.stripe.com/confirm` | Payment intent already confirmed or payment method invalid | Check that card details are complete and that `attachCustomerToPaymentMethod` is not confirming the intent before `confirmCardPayment` runs |
