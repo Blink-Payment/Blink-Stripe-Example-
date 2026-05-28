@@ -191,24 +191,20 @@ async function execScriptsIn(el) {
     const ccElement = data?.element?.ccElement;
     if (!ccElement) throw new Error('No ccElement returned from Blink API');
 
+    // ccElement already contains the card field divs and the Stripe scripts
+    // (stripe-api.js + Stripe.js with onload="initStripe(...)").
+    // We just need to inject it and re-run its scripts.
     const form = document.createElement('form');
     form.id = 'payment';
     form.innerHTML = ccElement;
-
-    // postPayment() in stripe-api.js always reads these fields.
-    // Add them as hidden inputs if the ccElement omits them.
-    if (!form.querySelector('input[name=customer_address]')) {
-      form.insertAdjacentHTML('beforeend', '<input type="hidden" name="customer_address" value="">');
-    }
-    if (!form.querySelector('input[name=customer_postcode]')) {
-      form.insertAdjacentHTML('beforeend', '<input type="hidden" name="customer_postcode" value="">');
-    }
-
+    
     form.insertAdjacentHTML('beforeend', '<button type="submit">Pay</button>');
 
     container.innerHTML = '';
     container.appendChild(form);
 
+    // Re-execute the scripts from ccElement so Stripe.js mounts its iframes
+    // into the #card-number-element, #card-expiry-element, #card-cvc-element divs.
     await execScriptsIn(form);
 
     status.textContent = `Amount: £${data.amount.toFixed(2)} ${data.currency}`;
