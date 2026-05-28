@@ -153,7 +153,7 @@ A minimal page with a container for the payment form. Blink's stylesheet must be
 
 ## 5. Frontend logic — `index.js`
 
-This is where the `ccElement` is fetched and injected. There are several non-obvious requirements explained in detail below.
+This is where the `ccElement` is fetched and injected.
 
 ```js
 // Scripts injected via innerHTML are inert — recreate each one so the browser executes them.
@@ -245,52 +245,6 @@ The `ccElement` string returned by the Blink API contains everything needed to r
 | Hidden inputs | Payment intent ID, client secret, merchant ID, gateway config, Stripe account ID |
 | `#card-number-element`, `#card-expiry-element`, `#card-cvc-element` | Empty divs that `initStripe()` mounts Stripe iframes into |
 | Customer inputs | Name on Card, Email (address fields vary by account config) |
-
----
-
-## Critical implementation notes
-
-### 1. `innerHTML` does not execute scripts
-
-Setting `element.innerHTML = ccElement` parses the HTML but the browser treats every `<script>` tag inside it as inert. None of the Blink or Stripe scripts will run. Use `execScriptsIn()` to recreate each script element via `document.createElement('script')` — dynamically created scripts do execute.
-
-### 2. Scripts must load sequentially
-
-`payment.min.js` and `stripe-api.js` both depend on jQuery (`$`). Stripe.js calls `initStripe()` which is defined by `stripe-api.js`. If all scripts are injected simultaneously they race, and you will get:
-
-```
-Uncaught TypeError: Cannot set properties of undefined (setting 'payment')
-Uncaught ReferenceError: $ is not defined
-Uncaught ReferenceError: initStripe is not defined
-```
-
-`execScriptsIn` uses a `for...of` loop with `await` on each script's `load` event, enforcing this order:
-
-```
-jQuery → payment.min.js → stripe-api.js → Stripe.js → initStripe()
-```
-
-### 3. Use `addEventListener`, not `onload` property assignment
-
-The Stripe.js script tag has `onload="initStripe(...)"` as an HTML attribute. If you write:
-
-```js
-s.onload = resolve; // WRONG — this replaces the onload attribute handler
-```
-
-`initStripe` is silently replaced by your `resolve` callback and is never called. Stripe.js loads, your promise resolves, but no card iframes mount. Use:
-
-```js
-s.addEventListener('load', resolve); // CORRECT — adds alongside the existing handler
-```
-
-### 4. Do not add card field divs manually
-
-`ccElement` already contains `#card-number-element`, `#card-expiry-element`, and `#card-cvc-element`. Adding them again creates duplicate IDs, which is invalid HTML. Only add them if you have confirmed through inspection that your ccElement does not include them.
-
-### 5. Do not load Blink's hosted-fields SDK
-
-`hostedfields.min.js` and `custom.js` are for Blink's own hosted-field integration path. The `ccElement` Stripe path does not use them. Loading them alongside a Stripe ccElement will cause conflicts.
 
 ---
 
