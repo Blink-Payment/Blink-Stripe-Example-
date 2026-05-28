@@ -94,7 +94,7 @@ app.post('/payment-intent', async (req, res) => {
       {
         transaction_type: 'SALE',
         payment_type: 'credit-card',
-        amount: 10.00,                          // replace with your amount logic
+        amount: 10.00, // fixed to 10, replace with your logic in live scenario
         currency: process.env.CURRENCY || 'GBP',
         return_url: process.env.RETURN_URL,
         notification_url: process.env.NOTIFICATION_URL,

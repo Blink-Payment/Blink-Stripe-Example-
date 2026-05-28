@@ -4,10 +4,40 @@ const axios = require('axios');
 
 const app = express();
 app.use(express.json());
-app.use(express.static('.'));
+
+// Deny dot files (.env, .gitignore, etc.) and directory listings.
+app.use(express.static('.', { dotfiles: 'deny', index: false }));
 
 const BLINK_BASE_URL = 'https://secure.blinkpayment.co.uk';
 
+// --- Simple in-memory rate limiter ---
+// Prevents the /payment-intent endpoint being hammered to generate unlimited intents.
+const rateLimitMap = new Map();
+
+function rateLimit(windowMs, max) {
+  return (req, res, next) => {
+    const key = req.ip;
+    const now = Date.now();
+    const record = rateLimitMap.get(key) ?? { count: 0, resetAt: now + windowMs };
+
+    if (now > record.resetAt) {
+      record.count = 0;
+      record.resetAt = now + windowMs;
+    }
+
+    record.count++;
+    rateLimitMap.set(key, record);
+
+    if (record.count > max) {
+      return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+    }
+
+    next();
+  };
+}
+
+// Access tokens are short-lived Blink server credentials — they must never leave the backend.
+// getBlinkAccessToken() is intentionally not exposed via any route.
 async function getBlinkAccessToken() {
   const response = await axios.post(`${BLINK_BASE_URL}/api/pay/v1/tokens`, {
     api_key: process.env.BLINK_API_KEY,
@@ -20,46 +50,39 @@ async function getBlinkAccessToken() {
   return response.data;
 }
 
-app.post('/token', async (req, res) => {
-  try {
-    const tokenData = await getBlinkAccessToken();
-    res.json(tokenData);
-  } catch (err) {
-    const status = err.response?.status ?? 500;
-    const message = err.response?.data ?? err.message;
-    res.status(status).json({ error: message });
-  }
-});
-
-app.post('/payment-intent', async (req, res) => {
+// 10 requests per IP per 15 minutes
+app.post('/payment-intent', rateLimit(15 * 60 * 1000, 10), async (req, res) => {
   try {
     const { access_token } = await getBlinkAccessToken();
-
-    const amount = parseFloat((Math.random() * 23 + 1).toFixed(2));
 
     const response = await axios.post(
       `${BLINK_BASE_URL}/api/pay/v1/intents`,
       {
         transaction_type: 'SALE',
         payment_type: 'credit-card',
-        amount,
+        amount: 10, // fixed to 10, replace with your logic in live scenario
         currency: process.env.CURRENCY || 'GBP',
         return_url: process.env.RETURN_URL,
         notification_url: process.env.NOTIFICATION_URL,
-        card_layout: "multi-line"
+        card_layout: 'multi-line'
       },
       {
         headers: { Authorization: `Bearer ${access_token}` },
       }
     );
 
-    res.json(response.data);
-    console.log(response.data);
-    
+    // Whitelist only the fields the frontend needs.
+    // Never forward response.data wholesale — the full Blink response may contain
+    // internal fields that should not be visible to the browser.
+    const { element, amount: intentAmount, currency } = response.data;
+    res.json({ element, amount: intentAmount, currency });
+
   } catch (err) {
     const status = err.response?.status ?? 500;
-    const message = err.response?.data ?? err.message;
-    res.status(status).json({ error: message });
+    // Return a generic message — never echo raw Blink error bodies to the client
+    // as they may contain API context (endpoint paths, internal codes, etc.).
+    console.error('Blink API error:', err.response?.data ?? err.message);
+    res.status(status).json({ error: 'Failed to create payment intent.' });
   }
 });
 
